@@ -7,6 +7,7 @@ const state = {
   filter: '', // '', 'project:<path>', 'group:<id>', 'group:none', 'chat:<uuid>'
   chatInGroup: '',
   metric: 'cost',
+  unit: 'usd', // usd or pct (percent of the weekly plan limit)
   data: null,
   filters: null,
 };
@@ -29,6 +30,10 @@ const money = (x) =>
   x >= 100 ? `$${Math.round(x).toLocaleString()}` : x > 0 && x < 0.1 ? `$${x.toFixed(3)}` : `$${(x || 0).toFixed(2)}`;
 const tokens = (n) =>
   n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : `${Math.round(n || 0)}`;
+const pctText = (p) => (p >= 10 ? `${Math.round(p)}%` : p >= 0.1 ? `${p.toFixed(1)}%` : p > 0 ? '<0.1%' : '0%');
+const weeklyUsd = () => state.data?.quota?.weeklyUsd || null;
+// Formats an API-equivalent dollar amount in the unit the person picked.
+const usage = (x) => (state.unit === 'pct' && weeklyUsd() ? pctText(((x || 0) / weeklyUsd()) * 100) : money(x));
 const shortPath = (p) => (p || '').split(/[\\/]/).filter(Boolean).slice(-2).join('/') || p;
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
@@ -177,8 +182,18 @@ function render() {
   const cost = code.cost + chat.cost;
   const tok = code.input + code.output + code.cacheWrite + code.cacheRead + chat.input + chat.output;
   const cacheIn = code.input + code.cacheWrite + code.cacheRead;
+  const q = d.quota;
+  const quotaTile = q.weeklyUsd
+    ? kpi(
+        `% of ${planName(q.plan)} weekly limit`,
+        pctText((cost / q.weeklyUsd) * 100),
+        delta(cost, pc.cost + ph.cost),
+        q.weeksInRange > 1 ? `about ${pctText((cost / q.weeklyUsd / q.weeksInRange) * 100)} per week` : `limit ≈ ${money(q.weeklyUsd)} of API-equivalent usage`
+      )
+    : kpi(`% of ${planName(q.plan)} limit`, '–', null, el('a', { href: '#', 'data-goto': 'settings' }, 'Turn on plan limits to measure this'));
   $('#kpis').replaceChildren(
     kpi('API-equivalent usage', money(cost), delta(cost, pc.cost + ph.cost), chat.cost ? `${money(chat.cost)} of it estimated from chats` : null),
+    quotaTile,
     kpi('Tokens', tokens(tok), delta(tok, pc.input + pc.output + pc.cacheWrite + pc.cacheRead + ph.input + ph.output), `${tokens(code.output + chat.output)} written by Claude`),
     kpi('Claude Code', `${code.sessions} sessions`, null, `${code.replies.toLocaleString()} replies · ${cacheIn ? Math.round((code.cacheRead / cacheIn) * 100) : 0}% from cache`),
     kpi('Chats', `${chat.chats} chats`, null, `${chat.replies.toLocaleString()} replies (estimated tokens)`)
@@ -216,7 +231,7 @@ function render() {
                 el('td', { class: 'num' }, s.replies),
                 el('td', { class: 'num' }, tokens(s.peakContext)),
                 el('td', { class: 'num' }, s.allInput ? `${Math.round((s.cacheRead / s.allInput) * 100)}%` : '–'),
-                el('td', { class: 'num' }, money(s.cost))
+                el('td', { class: 'num' }, usage(s.cost))
               )
             )
           )
@@ -241,7 +256,7 @@ function render() {
                 el('td', {}, c.groupName || '–'),
                 el('td', { class: 'num' }, c.replies),
                 el('td', { class: 'num' }, tokens(c.peakContext)),
-                el('td', { class: 'num' }, money(c.cost))
+                el('td', { class: 'num' }, usage(c.cost))
               )
             )
           )
@@ -250,6 +265,10 @@ function render() {
   );
 
   renderLimits();
+}
+
+function planName(p) {
+  return { pro: 'Pro', max5: 'Max 5x', max20: 'Max 20x' }[p] || 'plan';
 }
 
 function kpi(label, value, deltaNode, sub) {
@@ -275,7 +294,7 @@ function bars(sel, rows, name, kind, onClick, title) {
           onkeydown: onClick ? (e) => e.key === 'Enter' && onClick(r) : null,
         },
         el('span', { class: 'name' }, name(r)),
-        el('span', { class: 'num' }, money(r.cost || 0)),
+        el('span', { class: 'num' }, usage(r.cost || 0)),
         el('div', { class: 'track' }, el('div', { class: `fill ${k}`, style: `width:${((r.cost || 0) / max) * 100}%` }))
       );
     })
@@ -289,12 +308,14 @@ function css(name) {
 function renderChart(d) {
   const labels = d.series.map((s) => s.bucket);
   const isCost = state.metric === 'cost';
+  const asPct = isCost && state.unit === 'pct' && weeklyUsd();
+  const scale = (v) => (asPct ? (v / weeklyUsd()) * 100 : v);
   const datasets = [];
   if (d.series.some((s) => s.codeCost || s.codeTokens))
-    datasets.push({ label: 'Claude Code', data: d.series.map((s) => (isCost ? s.codeCost : s.codeTokens)), backgroundColor: css('--code') });
+    datasets.push({ label: 'Claude Code', data: d.series.map((s) => (isCost ? scale(s.codeCost) : s.codeTokens)), backgroundColor: css('--code') });
   if (d.series.some((s) => s.chatCost || s.chatTokens))
-    datasets.push({ label: 'Chats (estimated)', data: d.series.map((s) => (isCost ? s.chatCost : s.chatTokens)), backgroundColor: css('--chat') });
-  const fmt = isCost ? money : tokens;
+    datasets.push({ label: 'Chats (estimated)', data: d.series.map((s) => (isCost ? scale(s.chatCost) : s.chatTokens)), backgroundColor: css('--chat') });
+  const fmt = asPct ? pctText : isCost ? money : tokens;
   const cfg = {
     type: 'bar',
     data: { labels, datasets },
@@ -480,7 +501,20 @@ async function renderSettings() {
   $('#chat-status').textContent = f.dataRange.chat.n ? `${f.chats.length} chats imported, latest activity ${fmtDate(f.dataRange.chat.last)}.` : 'No chats imported yet.';
   $('#plan-limits').checked = s.planLimits;
   $('#chat-model').value = s.chatModel;
+  $('#plan').value = s.plan;
+  $('#weekly-quota').value = s.weeklyQuotaUsd ?? '';
+  const q = s.quota;
+  $('#quota-status').textContent = q.calibratedWeeklyUsd
+    ? `Learned from ${q.samples} readings: your weekly limit is about ${money(q.calibratedWeeklyUsd)} of API-equivalent usage${q.fiveHourUsd ? `, and a 5-hour window about ${money(q.fiveHourUsd)}` : ''}.${s.weeklyQuotaUsd ? ' Your own figure above is used instead.' : ''}`
+    : s.weeklyQuotaUsd
+      ? 'Using the figure you entered.'
+      : 'Not learned yet. It needs plan limits turned on and at least 5% of your weekly limit used.';
 }
+$('#plan').addEventListener('change', (e) => post('/api/settings', { plan: e.target.value }));
+$('#weekly-quota').addEventListener('change', async (e) => {
+  await post('/api/settings', { weeklyQuotaUsd: e.target.value.replace(/[$,\s]/g, '') || null });
+  renderSettings();
+});
 
 $('#rescan').addEventListener('click', async () => {
   const r = await post('/api/import/code');
@@ -511,6 +545,10 @@ $('#chat-model').addEventListener('change', (e) => post('/api/settings', { chatM
 segmented('#range', 'range', refresh);
 segmented('#source', 'source', refresh);
 segmented('#metric', 'metric', () => state.data && renderChart(state.data));
+segmented('#unit', 'unit', () => {
+  if (state.unit === 'pct' && !weeklyUsd()) toast('The plan limit size is not known yet. Turn on plan limits on the Import & settings tab, or enter it there.');
+  state.data && render();
+});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => state.data && renderChart(state.data));
 
 (async () => {

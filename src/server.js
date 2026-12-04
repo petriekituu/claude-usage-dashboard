@@ -11,6 +11,7 @@ import { importChatExport } from './import-chat.js';
 import { summary, filters } from './queries.js';
 import * as groups from './grouping.js';
 import { fetchPlanLimits } from './plan-limits.js';
+import { recordSnapshot, quotaEstimate } from './quota.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 4317);
@@ -28,6 +29,17 @@ export function createApp(db) {
     const r = importCodeLogs(db);
     lastScan = { ...r, at: new Date().toISOString(), dirs: defaultCodeDirs() };
     return lastScan;
+  };
+
+  // Each live reading of the plan limits also teaches the app how big the limit is.
+  let lastSnapshot = 0;
+  const readLimits = async () => {
+    const r = await fetchPlanLimits();
+    if (r.ok && Date.now() - lastSnapshot > 5 * 60e3) {
+      lastSnapshot = Date.now();
+      recordSnapshot(db, r);
+    }
+    return r;
   };
 
   const routes = [
@@ -71,7 +83,13 @@ export function createApp(db) {
     [
       'GET',
       /^\/api\/settings$/,
-      () => ({ planLimits: getSetting(db, 'plan_limits', false), chatModel: getSetting(db, 'chat_model', 'claude-sonnet-5-5') }),
+      () => ({
+        planLimits: getSetting(db, 'plan_limits', false),
+        chatModel: getSetting(db, 'chat_model', 'claude-sonnet-5-5'),
+        plan: getSetting(db, 'plan', 'pro'),
+        weeklyQuotaUsd: getSetting(db, 'weekly_quota_usd', null),
+        quota: quotaEstimate(db),
+      }),
     ],
     [
       'POST',
@@ -80,13 +98,18 @@ export function createApp(db) {
         const b = await readJson(req);
         if (typeof b.planLimits === 'boolean') setSetting(db, 'plan_limits', b.planLimits);
         if (typeof b.chatModel === 'string' && /^claude-[\w-]+$/.test(b.chatModel)) setSetting(db, 'chat_model', b.chatModel);
+        if (['pro', 'max5', 'max20'].includes(b.plan)) setSetting(db, 'plan', b.plan);
+        if ('weeklyQuotaUsd' in b) {
+          const v = Number(b.weeklyQuotaUsd);
+          setSetting(db, 'weekly_quota_usd', Number.isFinite(v) && v > 0 ? v : null);
+        }
         return { ok: true };
       },
     ],
     [
       'GET',
       /^\/api\/plan-limits$/,
-      async () => (getSetting(db, 'plan_limits', false) ? fetchPlanLimits() : { ok: false, off: true }),
+      async () => (getSetting(db, 'plan_limits', false) ? readLimits() : { ok: false, off: true }),
     ],
   ];
 
@@ -115,7 +138,7 @@ export function createApp(db) {
     }
   };
 
-  return { handler, scanCode };
+  return { handler, scanCode, readLimits, limitsOn: () => getSetting(db, 'plan_limits', false) };
 }
 
 function send(res, status, body) {
@@ -179,6 +202,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === normalize(process.argv
       console.error('Rescan failed:', e.message);
     }
   }, 5 * 60 * 1000).unref();
+  // While plan limits are on, take a reading every 10 minutes to keep the
+  // quota estimate fresh even when the dashboard isn't open.
+  setInterval(() => {
+    if (app.limitsOn()) app.readLimits().catch((e) => console.error('Plan limits failed:', e.message));
+  }, 10 * 60 * 1000).unref();
   createServer(app.handler).listen(PORT, HOST, () => {
     const url = `http://localhost:${PORT}`;
     console.log(`Dashboard running at ${url}  (press Ctrl+C to stop)`);

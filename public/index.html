@@ -32,6 +32,10 @@
           <button data-v="code">Claude Code</button>
           <button data-v="chat">Chats</button>
         </div>
+        <div class="seg" id="unit" role="radiogroup" aria-label="Show usage as">
+          <button data-v="usd" class="on">$ API-equivalent</button>
+          <button data-v="pct">% of plan limit</button>
+        </div>
         <label class="sel">Show
           <select id="filter"></select>
         </label>
@@ -52,7 +56,7 @@
         <div class="card-head">
           <h2>Over time</h2>
           <div class="seg small" id="metric" role="radiogroup" aria-label="Measure">
-            <button data-v="cost" class="on">API-equivalent $</button>
+            <button data-v="cost" class="on">Usage</button>
             <button data-v="tokens">Tokens</button>
           </div>
         </div>
@@ -121,6 +125,20 @@
         <h2>Plan limits (optional)</h2>
         <p>Shows your 5-hour and weekly plan usage, the same numbers as Claude Code's <code>/usage</code>. It uses your Claude Code login on this computer and an endpoint Anthropic hasn't documented, so it may stop working without notice.</p>
         <label class="check"><input type="checkbox" id="plan-limits" /> Show plan limits on the dashboard</label>
+        <p class="hint">While this is on, the app reads your limits every 10 minutes and compares them with what you used in the same window. That's how it learns how big your weekly limit is, so it can show any usage as a % of your plan.</p>
+        <div class="controls">
+          <label class="sel">Plan
+            <select id="plan">
+              <option value="pro">Pro</option>
+              <option value="max5">Max 5x</option>
+              <option value="max20">Max 20x</option>
+            </select>
+          </label>
+          <label class="sel">Weekly limit in API-equivalent $
+            <input type="text" id="weekly-quota" inputmode="decimal" placeholder="learned automatically" size="16" />
+          </label>
+        </div>
+        <p id="quota-status" class="hint"></p>
       </div>
     </section>
   </main>

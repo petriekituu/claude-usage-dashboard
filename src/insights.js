@@ -24,6 +24,23 @@ export function buildInsights(s) {
     }
   }
 
+  // 1b. Plan limit pace.
+  const q = s.quota;
+  if (q?.weeklyUsd && now > 0 && !s.filtered) {
+    const perWeek = (now / q.weeklyUsd / Math.max(q.weeksInRange, 1 / 7)) * 100;
+    const busy = perWeek >= 85;
+    out.push({
+      kind: busy ? 'tip' : 'info',
+      title:
+        q.weeksInRange >= 1
+          ? `You used about ${Math.round(perWeek)}% of your weekly limit per week`
+          : `This ${s.range === 'day' ? 'day' : 'period'} used about ${Math.round((now / q.weeklyUsd) * 100)}% of a weekly limit`,
+      detail: busy
+        ? 'At this pace you are likely to hit the weekly limit. The tips below cut the most usage; switching routine Claude Code work to Sonnet stretches the limit the furthest.'
+        : `Based on a weekly limit of about $${q.weeklyUsd.toFixed(0)} in API-equivalent usage (${q.source === 'manual' ? 'the figure you entered' : `estimated from ${q.samples} plan-limit readings`}).`,
+    });
+  }
+
   // 2. Cache hit rate in Claude Code.
   const allIn = code.input + code.cacheWrite + code.cacheRead;
   if (allIn > 200_000) {

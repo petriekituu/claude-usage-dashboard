@@ -76,6 +76,14 @@ CREATE TABLE IF NOT EXISTS chat_group_members (
   edited_by_user INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS plan_snapshots (
+  ts TEXT NOT NULL,
+  window TEXT NOT NULL,           -- five_hour or seven_day
+  utilization REAL NOT NULL,      -- percent of the plan limit used, 0-100
+  resets_at TEXT,
+  used_cost REAL NOT NULL         -- API-equivalent $ used inside that window, from local data
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT

@@ -1,5 +1,6 @@
 // Builds the numbers the dashboard shows for one time range and filter.
 import { buildInsights } from './insights.js';
+import { quotaEstimate } from './quota.js';
 
 export const RANGES = {
   day: { ms: 864e5, bucket: 'hour' },
@@ -232,8 +233,12 @@ export function summary(db, q) {
         .all(from, to, ...chatArgs)
     : [];
 
+  const quota = quotaEstimate(db, now);
+  const filtered = Boolean(q.project || q.group || q.chat || (q.source && q.source !== 'all'));
   const result = {
     range: q.range,
+    quota: { ...quota, weeksInRange: r.ms / (7 * 864e5) },
+    filtered,
     from,
     to,
     bucket: r.bucket,

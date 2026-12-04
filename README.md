@@ -26,6 +26,7 @@ From a terminal instead: `npm install`, then `npm start`.
 
 ## What you can do
 
+- Show usage in **$ (API-equivalent)** or as **% of your plan limit** (Pro, Max 5x or Max 20x). Anthropic doesn't publish limits as token counts, so the app learns your limit's size. While plan limits are on, it reads your weekly percentage every 10 minutes and compares it with what you used in that same window. For example, 40% used for $20 of usage means the limit is about $50. You can also type in your own figure. Chat usage in those windows counts only as far as your latest import covers it, so import a fresh export now and then for a better estimate.
 - Switch the time range: **day, week, month, 3 months or year**. Each view is compared with the period before it.
 - Filter by **Claude Code project**, by **chat group**, or by a **single chat**. When you pick a group, a second menu lets you view the whole group or one chat in it.
 - **Chat groups:** on first import, chats about similar topics are grouped automatically (for example, all your eBay reselling chats). Grouping runs on your computer by comparing chat titles and opening messages. On the **Chat groups** tab you can rename, merge and delete groups, create your own, and drag chats between groups. Your changes are kept when you import a newer export. New chats that look like an existing group appear as suggestions for you to accept or reject.

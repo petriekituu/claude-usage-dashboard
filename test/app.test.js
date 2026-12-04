@@ -159,3 +159,34 @@ test('time buckets: every period is present and SQL buckets line up with them', 
     }
   }
 });
+
+test('plan quota: learned from limit readings, manual figure wins, % shows in summary', async () => {
+  const { recordSnapshot, quotaEstimate } = await import('../src/quota.js');
+  const { setSetting } = await import('../src/db.js');
+  const { db } = setup();
+  assert.equal(quotaEstimate(db, NOW).weeklyUsd, null);
+
+  // Weekly window that resets in 2 days, so it started 5 days before NOW.
+  const resetsAt = new Date(NOW + 2 * 864e5).toISOString();
+  const used = summary(db, { range: 'week', now: NOW }); // rough cross-check only
+  const reading = (util) => ({ ok: true, windows: [{ key: 'seven_day', label: 'Weekly', utilization: util, resetsAt }, { key: 'five_hour', utilization: 2, resetsAt }] });
+  recordSnapshot(db, reading(40), NOW);
+  recordSnapshot(db, reading(42), NOW);
+  recordSnapshot(db, reading(3), NOW); // too small to use
+  const row = db.prepare("SELECT used_cost FROM plan_snapshots WHERE window = 'seven_day' LIMIT 1").get();
+  assert.ok(row.used_cost > 0 && row.used_cost <= used.totals.code.cost + used.totals.chat.cost + 1e-9);
+
+  const q = quotaEstimate(db, NOW);
+  assert.equal(q.source, 'calibrated');
+  assert.equal(q.samples, 2);
+  const expected = (row.used_cost / 0.4 + row.used_cost / 0.42) / 2;
+  assert.ok(Math.abs(q.weeklyUsd - expected) < 1e-9);
+
+  const s = summary(db, { range: 'month', now: NOW });
+  assert.equal(s.quota.weeklyUsd, q.weeklyUsd);
+  assert.match(s.insights.map((i) => i.title).join('\n'), /of your weekly limit per week/);
+
+  setSetting(db, 'weekly_quota_usd', 123);
+  assert.equal(quotaEstimate(db, NOW).weeklyUsd, 123);
+  assert.equal(quotaEstimate(db, NOW).source, 'manual');
+});
