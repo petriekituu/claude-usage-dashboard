@@ -132,11 +132,11 @@ export function createApp(db) {
     try {
       // Only answer pages opened from this computer, and refuse requests that
       // other websites try to send to this local server.
-      const host = (req.headers.host || '').split(':')[0];
-      if (!['127.0.0.1', 'localhost'].includes(host)) return send(res, 403, { error: 'Forbidden host' });
+      const host = ((req.headers.host || '').match(/^(\[[^\]]+\]|[^:]+)/) || [''])[0];
+      if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) return send(res, 403, { error: 'Forbidden host' });
       if (req.method !== 'GET' && req.headers.origin) {
         const o = new URL(req.headers.origin);
-        if (!['127.0.0.1', 'localhost'].includes(o.hostname)) return send(res, 403, { error: 'Forbidden origin' });
+        if (!['127.0.0.1', 'localhost', '[::1]'].includes(o.hostname)) return send(res, 403, { error: 'Forbidden origin' });
       }
       const url = new URL(req.url, `http://${req.headers.host}`);
       if (url.pathname.startsWith('/api/')) {
@@ -222,6 +222,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === normalize(process.argv
   setInterval(() => {
     if (app.limitsOn()) app.readLimits().catch((e) => console.error('Plan limits failed:', e.message));
   }, 10 * 60 * 1000).unref();
+  // Also answer on IPv6 localhost: on Windows "localhost" can try ::1 first.
+  createServer(app.handler).listen(PORT, '::1').on('error', () => {});
   createServer(app.handler).listen(PORT, HOST, () => {
     const url = `http://localhost:${PORT}`;
     console.log(`Dashboard running at ${url}  (press Ctrl+C to stop)`);

@@ -122,6 +122,22 @@ export function buildInsights(s) {
     });
   }
 
+  // 5c. Tools that fail often: every failed call is a wasted round trip.
+  const failing = (s.tools || [])
+    .filter((t) => t.calls >= 20 && t.errors / t.calls >= 0.1)
+    .sort((a, b) => b.errors / b.calls - a.errors / a.calls)[0];
+  if (failing) {
+    out.push({
+      kind: 'tip',
+      title: `${failing.tool} calls fail ${pct(failing.errors / failing.calls)} of the time (${failing.errors} of ${failing.calls})`,
+      detail: `Each failure costs a reply that re-reads the whole conversation, then a retry. ${
+        failing.tool === 'PowerShell' || failing.tool === 'Bash'
+          ? 'Common causes are commands written for the other shell, or a missing tool or path. A line in CLAUDE.md saying which shell and tools this machine has (for example "Windows, use PowerShell syntax, Node 24") prevents most of these.'
+          : 'Check what the errors say; a note in CLAUDE.md about how to use this tool on your machine usually prevents repeats.'
+      }`,
+    });
+  }
+
   // 6. Long chats in claude.ai.
   const longChats = s.topChats.filter((c) => c.peakContext > 40_000 || c.replies > 40);
   if (longChats.length) {

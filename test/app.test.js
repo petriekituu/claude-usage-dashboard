@@ -252,3 +252,34 @@ test('live forecast without plan limits uses local usage and the learned limit s
   assert.equal(w.rateSource, 'usage');
   assert.ok(w.utilization > 0 && w.ratePerHour > 0);
 });
+
+test('projects: one repo is one project, whatever subfolder Claude was in', async () => {
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const { resolveProject, SCRATCH_LABEL } = await import('../src/import-code.js');
+  const dir = mkdtempSync(join(tmpdir(), 'cud-proj-'));
+  const repo = join(dir, 'la-app');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  mkdirSync(join(repo, 'android', 'app', 'build'), { recursive: true });
+  mkdirSync(join(repo, 'functions'), { recursive: true });
+  assert.equal(resolveProject(join(repo, 'android', 'app', 'build')), repo);
+  assert.equal(resolveProject(join(repo, 'functions') + '/'), repo);
+  assert.equal(resolveProject('C:\\Users\\kit\\AppData\\Local\\Claude-Data\\x\\scratch-2026-11-26-abc'), SCRATCH_LABEL);
+  assert.equal(resolveProject('c:\\gone\\folder'), 'C:\\gone\\folder', 'drive letter case is made consistent');
+
+  // A session that starts at the repo root and wanders into subfolders stays one project.
+  const projects = join(dir, 'projects', 'p');
+  mkdirSync(projects, { recursive: true });
+  const log = (cwd, i) =>
+    JSON.stringify({ type: 'assistant', sessionId: 'sx', cwd, timestamp: new Date(NOW + i * 1000).toISOString(), requestId: `r${i}`, message: { model: 'claude-opus-5-5', id: `m${i}`, usage: { input_tokens: 1, output_tokens: 1 }, content: [] } });
+  writeFileSync(join(projects, 'sx.jsonl'), [log(join(repo, 'functions'), 0), log(join(repo, 'android'), 1), log(repo, 2)].join('\n'));
+  const db = openDb(':memory:');
+  importCodeLogs(db, [join(dir, 'projects')]);
+  assert.deepEqual(db.prepare('SELECT DISTINCT project FROM code_messages').all().map((r) => r.project), [repo]);
+});
+
+test('tip for a tool that fails often', () => {
+  const { db } = setup();
+  const s = summary(db, { range: 'month', now: NOW });
+  // In the sample data about half of Bash calls fail.
+  assert.match(s.insights.map((i) => i.title).join('\n'), /Bash calls fail/);
+});
