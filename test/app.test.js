@@ -190,3 +190,65 @@ test('plan quota: learned from limit readings, manual figure wins, % shows in su
   assert.equal(quotaEstimate(db, NOW).weeklyUsd, 123);
   assert.equal(quotaEstimate(db, NOW).source, 'manual');
 });
+
+test('tool breakdown: calls and output size per tool, MCP grouped by server', () => {
+  const { db } = setup();
+  const s = summary(db, { range: 'month', now: NOW });
+  const by = Object.fromEntries(s.tools.map((t) => [t.tool, t]));
+  // 145 replies across sessions, one tool call each, tools cycling Read/Bash/Edit/MCP.
+  assert.equal(s.tools.reduce((a, t) => a + t.calls, 0), 145);
+  assert.equal(by.Read.outputTokens / by.Read.calls, 2000); // 8000 chars / 4
+  assert.equal(by.Edit.outputTokens / by.Edit.calls, 50);
+  assert.ok(by['MCP: github'], 'MCP tools are grouped by server');
+  assert.equal(by['MCP: github'].parts[0].tool, 'mcp__github__get_file');
+  assert.ok(by.Bash.errors > 0);
+  assert.equal(s.tools[0].tool, 'Read', 'sorted by output added');
+  assert.match(s.insights.map((i) => i.title).join('\n'), /Read output added/);
+  const proj = summary(db, { range: 'month', project: 'C:\\Users\\kit\\code\\listing-bot', now: NOW });
+  assert.equal(proj.tools.reduce((a, t) => a + t.calls, 0), 25);
+});
+
+test('older databases are re-read once to pick up tool calls', async () => {
+  const { setSetting } = await import('../src/db.js');
+  const { db, paths } = setup();
+  db.exec('DELETE FROM tool_calls');
+  setSetting(db, 'parser_version', 1);
+  importCodeLogs(db, [paths.projects]);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM tool_calls').get().n, 145);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM code_messages').get().n, 145, 'usage is not double counted');
+});
+
+test('live forecast: pace from readings, time to limit, and end-of-window estimate', async () => {
+  const { forecastWindows, slopePerHour } = await import('../src/forecast.js');
+  assert.equal(slopePerHour([{ t: 0, u: 10 }, { t: 3600e3, u: 30 }]), 20);
+  const { db } = setup();
+  const ins = db.prepare('INSERT INTO plan_snapshots(ts, window, utilization, resets_at, used_cost) VALUES (?, ?, ?, ?, ?)');
+  const fiveReset = new Date(NOW + 3 * 3600e3).toISOString();
+  // 5-hour window: 20% an hour over the last 45 minutes.
+  for (const [minAgo, u] of [[45, 35], [30, 40], [15, 45]]) ins.run(new Date(NOW - minAgo * 60e3).toISOString(), 'five_hour', u, fiveReset, 1);
+  const weekReset = new Date(NOW + 3 * 864e5).toISOString();
+  // Weekly: 0.5% an hour over the last 12 hours.
+  for (const [hAgo, u] of [[12, 44], [8, 46], [4, 48]]) ins.run(new Date(NOW - hAgo * 3600e3).toISOString(), 'seven_day', u, weekReset, 1);
+  const limits = { ok: true, windows: [{ key: 'five_hour', label: '5h', utilization: 50, resetsAt: fiveReset }, { key: 'seven_day', label: 'w', utilization: 50, resetsAt: weekReset }] };
+  const f = forecastWindows(db, limits, NOW);
+  const five = f.windows.find((w) => w.key === 'five_hour');
+  assert.equal(five.rateSource, 'readings');
+  assert.ok(Math.abs(five.ratePerHour - 20) < 1e-6);
+  assert.equal(Date.parse(five.hitAt), NOW + 2.5 * 3600e3, '50% left at 20%/h = 2.5 hours, before the reset in 3 hours');
+  const week = f.windows.find((w) => w.key === 'seven_day');
+  assert.ok(Math.abs(week.ratePerHour - 0.5) < 1e-6);
+  assert.equal(week.hitAt, null, 'won\'t reach 100% before the weekly reset');
+  assert.ok(Math.abs(week.atReset - (50 + 0.5 * 72)) < 1e-6);
+});
+
+test('live forecast without plan limits uses local usage and the learned limit size', async () => {
+  const { forecastWindows } = await import('../src/forecast.js');
+  const { setSetting } = await import('../src/db.js');
+  const { db } = setup();
+  const off = forecastWindows(db, null, NOW);
+  assert.equal(off.windows.find((w) => w.key === 'seven_day').utilization, null);
+  setSetting(db, 'weekly_quota_usd', 40);
+  const w = forecastWindows(db, null, NOW).windows.find((x) => x.key === 'seven_day');
+  assert.equal(w.rateSource, 'usage');
+  assert.ok(w.utilization > 0 && w.ratePerHour > 0);
+});

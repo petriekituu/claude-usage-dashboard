@@ -6,6 +6,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { fileURLToPath } from 'node:url';
 
 const DAY = 864e5;
+const TOOLS = ['Read', 'Bash', 'Edit', 'mcp__github__get_file'];
 
 export function sampleCodeLog({ sessionId, cwd, startMs, replies, model = 'claude-opus-5-5', entrypoint = 'cli', title, idPrefix = sessionId }) {
   const lines = [];
@@ -20,9 +21,15 @@ export function sampleCodeLog({ sessionId, cwd, startMs, replies, model = 'claud
       cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 2_000 },
     };
     ctx += 2_000;
-    const msg = { model, id: `msg_${idPrefix}_${i}`, type: 'message', role: 'assistant', usage, content: [] };
+    // Every reply calls one tool; Read returns big files, MCP returns medium, Edit small.
+    const toolName = TOOLS[i % TOOLS.length];
+    const toolId = `toolu_${idPrefix}_${i}`;
+    const content = [{ type: 'tool_use', id: toolId, name: toolName, input: { path: `src/file${i}.js` } }];
+    const msg = { model, id: `msg_${idPrefix}_${i}`, type: 'message', role: 'assistant', usage, content };
     const line = { type: 'assistant', sessionId, cwd, entrypoint, timestamp: ts, requestId: `req_${idPrefix}_${i}`, uuid: `u_${sessionId}_${i}`, message: msg };
     lines.push(JSON.stringify(line));
+    const size = { Read: 8000, Bash: 2000, Edit: 200, mcp__github__get_file: 4000 }[toolName];
+    lines.push(JSON.stringify({ type: 'user', sessionId, cwd, timestamp: ts, uuid: `r_${idPrefix}_${i}`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content: [{ type: 'text', text: 'x'.repeat(size) }], is_error: toolName === 'Bash' && i % 8 === 1 }] } }));
     // Claude Code writes one line per content block with the same usage; it must count once.
     if (i % 3 === 0) lines.push(JSON.stringify({ ...line, uuid: `u2_${sessionId}_${i}` }));
   }

@@ -28,6 +28,21 @@ CREATE TABLE IF NOT EXISTS code_messages (
 CREATE INDEX IF NOT EXISTS code_messages_ts ON code_messages(ts);
 CREATE INDEX IF NOT EXISTS code_messages_session ON code_messages(session_id);
 
+-- One row per tool call Claude Code made. output_tokens estimates how much the
+-- tool's result added to the conversation (about 4 characters per token).
+CREATE TABLE IF NOT EXISTS tool_calls (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  ts TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  tool_group TEXT NOT NULL,       -- tool name, or "MCP: <server>" for MCP tools
+  input_tokens INTEGER DEFAULT 0, -- size of the arguments Claude wrote
+  output_tokens INTEGER DEFAULT 0,
+  is_error INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS tool_calls_ts ON tool_calls(ts);
+
 CREATE TABLE IF NOT EXISTS code_sessions (
   session_id TEXT PRIMARY KEY,
   project TEXT,

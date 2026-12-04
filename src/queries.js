@@ -233,6 +233,32 @@ export function summary(db, q) {
         .all(from, to, ...chatArgs)
     : [];
 
+  // Tool calls: how often each tool ran and how much its output added to the conversation.
+  let tools = [];
+  if (wantCode) {
+    const detail = db
+      .prepare(
+        `SELECT tool, tool_group AS grp, COUNT(*) AS calls, SUM(output_tokens) AS outputTokens,
+          SUM(input_tokens) AS inputTokens, SUM(is_error) AS errors, MAX(output_tokens) AS largest
+         FROM tool_calls WHERE ${cw} GROUP BY tool`
+      )
+      .all(from, to, ...codeArgs);
+    const groups = new Map();
+    for (const t of detail) {
+      if (!groups.has(t.grp)) groups.set(t.grp, { tool: t.grp, calls: 0, outputTokens: 0, inputTokens: 0, errors: 0, largest: 0, parts: [] });
+      const g = groups.get(t.grp);
+      g.calls += t.calls;
+      g.outputTokens += t.outputTokens || 0;
+      g.inputTokens += t.inputTokens || 0;
+      g.errors += t.errors || 0;
+      g.largest = Math.max(g.largest, t.largest || 0);
+      if (t.grp !== t.tool) g.parts.push(t);
+    }
+    tools = [...groups.values()]
+      .map((g) => ({ ...g, parts: g.parts.sort((a, b) => b.outputTokens - a.outputTokens) }))
+      .sort((a, b) => b.outputTokens - a.outputTokens || b.calls - a.calls);
+  }
+
   const quota = quotaEstimate(db, now);
   const filtered = Boolean(q.project || q.group || q.chat || (q.source && q.source !== 'all'));
   const result = {
@@ -251,6 +277,7 @@ export function summary(db, q) {
     byGroup,
     topSessions,
     topChats,
+    tools,
   };
   result.insights = buildInsights(result);
   return result;

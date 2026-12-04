@@ -12,6 +12,7 @@ import { summary, filters } from './queries.js';
 import * as groups from './grouping.js';
 import { fetchPlanLimits } from './plan-limits.js';
 import { recordSnapshot, quotaEstimate } from './quota.js';
+import { forecastWindows } from './forecast.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 4317);
@@ -32,10 +33,15 @@ export function createApp(db) {
   };
 
   // Each live reading of the plan limits also teaches the app how big the limit is.
+  // Readings are cached for a minute so an open dashboard doesn't call
+  // Anthropic more often than that, and stored at most every 2 minutes.
   let lastSnapshot = 0;
+  let cached = null;
   const readLimits = async () => {
+    if (cached && Date.now() - cached.at < 60e3) return cached.r;
     const r = await fetchPlanLimits();
-    if (r.ok && Date.now() - lastSnapshot > 5 * 60e3) {
+    cached = { at: Date.now(), r };
+    if (r.ok && Date.now() - lastSnapshot > 2 * 60e3) {
       lastSnapshot = Date.now();
       recordSnapshot(db, r);
     }
@@ -104,6 +110,15 @@ export function createApp(db) {
           setSetting(db, 'weekly_quota_usd', Number.isFinite(v) && v > 0 ? v : null);
         }
         return { ok: true };
+      },
+    ],
+    [
+      'GET',
+      /^\/api\/live$/,
+      async () => {
+        const on = getSetting(db, 'plan_limits', false);
+        const limits = on ? await readLimits() : null;
+        return { planLimitsOn: on, limitsMessage: limits && !limits.ok ? limits.message : null, ...forecastWindows(db, limits) };
       },
     ],
     [

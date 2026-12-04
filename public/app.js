@@ -264,7 +264,8 @@ function render() {
       : el('p', { class: 'hint' }, state.filters.dataRange.chat.n ? 'No chats in this range.' : 'Import your claude.ai export to see chats.')
   );
 
-  renderLimits();
+  renderTools(d);
+  renderLive();
 }
 
 function planName(p) {
@@ -337,26 +338,89 @@ function renderChart(d) {
 }
 
 let limitsOn = false;
-async function renderLimits() {
-  const box = $('#limits');
-  if (!limitsOn) return (box.hidden = true);
-  const r = await api('/api/plan-limits').catch((e) => ({ ok: false, message: e.message }));
-  box.hidden = false;
-  if (!r.ok) return box.replaceChildren(el('h2', {}, 'Plan limits'), el('p', { class: 'hint' }, r.message || 'Unavailable.'));
-  box.replaceChildren(
-    el('h2', {}, 'Plan limits ', el('span', { class: 'hint' }, `updated ${new Date(r.fetchedAt).toLocaleTimeString()}`)),
-    el(
+const clock = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+function inWords(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ${m % 60}m`;
+  return `${Math.round(h / 24)} days`;
+}
+
+async function renderLive() {
+  const box = $('#live');
+  let r;
+  try {
+    r = await api('/api/live');
+  } catch (e) {
+    return box.replaceChildren(el('h2', {}, 'Live limits'), el('p', { class: 'hint' }, e.message));
+  }
+  const now = Date.parse(r.asOf);
+  const cols = r.windows.map((w) => {
+    if (w.utilization == null) {
+      return el(
+        'div',
+        {},
+        el('div', { class: 'label hint' }, w.label),
+        el('p', { class: 'hint' }, r.planLimitsOn ? 'No reading for this window yet.' : 'Unknown until plan limits are on. ', r.planLimitsOn ? null : el('a', { href: '#', 'data-goto': 'settings' }, 'Turn them on'))
+      );
+    }
+    const u = w.utilization;
+    const forecast = w.ratePerHour == null
+      ? el('div', { class: 'hint' }, 'Not enough recent data to estimate your pace yet.')
+      : w.hitAt
+        ? el('div', { class: 'forecast bad' }, Date.parse(w.hitAt) <= now ? 'Limit reached.' : `At this pace you'll hit the limit ${clock(w.hitAt)} (in ${inWords(Date.parse(w.hitAt) - now)}).`)
+        : w.atReset != null
+          ? el('div', { class: 'forecast ok' }, `At this pace you'll be at about ${Math.round(w.atReset)}% when it resets ${clock(w.resetsAt)}.`)
+          : el('div', { class: 'forecast ok' }, w.ratePerHour > 0 ? `At this pace you'd reach the limit in ${inWords(((100 - u) / w.ratePerHour) * 3600e3)}.` : 'Not using it right now.');
+    return el(
       'div',
-      { class: 'limits' },
-      r.windows.map((w) =>
-        el(
-          'div',
-          {},
-          el('div', {}, `${w.label}: `, el('b', {}, `${Math.round(w.utilization)}%`)),
-          el('div', { class: 'meter' }, el('div', { class: w.utilization >= 80 ? 'high' : null, style: `width:${Math.min(100, w.utilization)}%` })),
-          w.resetsAt ? el('div', { class: 'hint' }, `resets ${fmtDate(w.resetsAt)}`) : null
-        )
-      )
+      {},
+      el('div', { class: 'hint' }, w.label, w.live ? '' : ' (estimated from your usage)'),
+      el('div', { class: 'live-big' }, `${Math.round(u)}%`, el('span', { class: 'hint' }, ' used')),
+      el('div', { class: 'meter' }, el('div', { class: u >= 80 ? 'high' : null, style: `width:${Math.min(100, u)}%` })),
+      el(
+        'div',
+        { class: 'hint' },
+        w.ratePerHour != null ? `Pace: ${w.ratePerHour < 1 ? w.ratePerHour.toFixed(2) : w.ratePerHour.toFixed(1)}% per hour over the last ${w.lookbackHours >= 2 ? `${Math.round(w.lookbackHours)} hours` : `${Math.round(w.lookbackHours * 60)} min`}` : '',
+        w.ratePerHour != null ? ` (${w.rateSource === 'readings' ? 'from plan-limit readings' : `from your usage, ${money(w.usdPerHour)}/hour`})` : '',
+        w.resetsAt ? ` · resets ${clock(w.resetsAt)}` : ''
+      ),
+      forecast
+    );
+  });
+  box.replaceChildren(
+    el('h2', {}, 'Live limits ', el('span', { class: 'hint' }, `updated ${new Date(r.asOf).toLocaleTimeString()}`)),
+    r.limitsMessage ? el('p', { class: 'hint' }, r.limitsMessage) : '',
+    el('div', { class: 'live-grid' }, cols)
+  );
+}
+setInterval(() => {
+  if (!$('#tab-dashboard').hidden && document.visibilityState === 'visible') renderLive();
+}, 60e3);
+
+function renderTools(d) {
+  const box = $('#tools');
+  if (!d.tools?.length) return box.replaceChildren(el('p', { class: 'hint' }, 'No tool calls in this range.'));
+  const total = d.tools.reduce((a, t) => a + t.outputTokens, 0) || 1;
+  const row = (t, sub) =>
+    el(
+      'tr',
+      { class: sub ? 'sub' : null },
+      el('td', {}, sub ? t.tool.replace(/^mcp__.+?__/, '') : t.tool),
+      el('td', { class: 'num' }, t.calls.toLocaleString()),
+      el('td', { class: 'num' }, tokens(t.outputTokens)),
+      el('td', { class: 'num' }, tokens(t.outputTokens / t.calls)),
+      el('td', { class: 'num' }, tokens(t.largest)),
+      el('td', {}, sub ? '' : el('span', { class: 'share' }, el('span', { style: `width:${(t.outputTokens / total) * 100}%` })), sub ? '' : `${Math.round((t.outputTokens / total) * 100)}%`),
+      el('td', { class: 'num' }, t.errors ? String(t.errors) : '–')
+    );
+  box.replaceChildren(
+    el(
+      'table',
+      {},
+      el('thead', {}, el('tr', {}, ['Tool', 'Calls', 'Output added', 'Per call', 'Largest', 'Share of tool output', 'Errors'].map((h, i) => el('th', { class: [1, 2, 3, 4, 6].includes(i) ? 'num' : null }, h)))),
+      el('tbody', {}, d.tools.slice(0, 25).flatMap((t) => [row(t, false), ...t.parts.slice(0, 6).map((p) => row(p, true))]))
     )
   );
 }

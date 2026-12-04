@@ -110,6 +110,15 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 td.title { white-space: normal; min-width: 220px; }
 
+.live-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+.live-big { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.forecast { margin-top: 6px; font-weight: 600; }
+.forecast.bad { color: var(--bad); }
+.forecast.ok { color: var(--good); }
+tr.sub td { color: var(--muted); font-size: 12px; padding-top: 3px; padding-bottom: 3px; }
+tr.sub td:first-child { padding-left: 24px; }
+.share { display: inline-block; width: 80px; height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.share > span { display: block; height: 100%; background: var(--code); }
 .limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
 .meter { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; margin: 6px 0 2px; }
 .meter > div { height: 100%; background: var(--code); }

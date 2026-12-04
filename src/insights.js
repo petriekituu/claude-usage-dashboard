@@ -101,6 +101,27 @@ export function buildInsights(s) {
     }
   }
 
+  // 5b. Tools whose output fills the context.
+  const toolOut = (s.tools || []).reduce((a, t) => a + t.outputTokens, 0);
+  if (toolOut > 50_000) {
+    const t = s.tools[0];
+    const share = t.outputTokens / toolOut;
+    const avg = t.outputTokens / t.calls;
+    const advice = {
+      Read: 'Ask Claude to read the part of a file it needs (a function, or a line range) rather than whole files, and keep generated files and lockfiles out of its way with a Read deny rule in .claude/settings.json.',
+      Bash: 'Long command output (test runs, builds, logs) lands in the context in full. Ask for quiet flags, or pipe through tail, head or grep, for example "run the tests and show only failures".',
+      Grep: 'Broad searches return many matches. Narrow the path or file type, or ask for file names only first.',
+      WebFetch: 'Whole web pages are large. Ask for the specific section or answer you need from the page.',
+    }[t.tool] || (t.tool.startsWith('MCP:')
+      ? 'This MCP server returns large results. Check whether it has options to return fewer fields or rows, and turn off servers you are not using in a project.'
+      : 'Look at what this tool returns and whether a narrower request would do.');
+    out.push({
+      kind: share > 0.35 && avg > 1500 ? 'tip' : 'info',
+      title: `${t.tool} output added ${fmtK(t.outputTokens)} tokens (${pct(share)} of all tool output)`,
+      detail: `${t.calls} calls, about ${fmtK(avg)} tokens each. Everything a tool returns stays in the conversation and is re-read on every later reply until you /clear or /compact. ${advice}`,
+    });
+  }
+
   // 6. Long chats in claude.ai.
   const longChats = s.topChats.filter((c) => c.peakContext > 40_000 || c.replies > 40);
   if (longChats.length) {

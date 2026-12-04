@@ -50,7 +50,7 @@
       </div>
 
       <div class="kpis" id="kpis"></div>
-      <div id="limits" class="card" hidden></div>
+      <div id="live" class="card" aria-live="polite"></div>
 
       <div class="card">
         <div class="card-head">
@@ -75,6 +75,10 @@
         <div class="card"><h2>By model <span class="hint">Claude Code</span></h2><div id="by-model" class="bars"></div></div>
       </div>
 
+      <div class="card">
+        <h2>Tools <span class="hint">Claude Code · how often each tool ran and how much its output added to the conversation (estimated)</span></h2>
+        <div id="tools" class="table-wrap"></div>
+      </div>
       <div class="card"><h2>Most expensive Claude Code sessions</h2><div id="top-sessions" class="table-wrap"></div></div>
       <div class="card"><h2>Most expensive chats <span class="hint">estimated</span></h2><div id="top-chats" class="table-wrap"></div></div>
 
