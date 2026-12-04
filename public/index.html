@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Claude Usage Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>Claude usage</h1>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="dashboard" aria-selected="true">Dashboard</button>
+      <button role="tab" data-tab="groups" aria-selected="false">Chat groups</button>
+      <button role="tab" data-tab="settings" aria-selected="false">Import &amp; settings</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Dashboard -->
+    <section id="tab-dashboard" class="tab">
+      <div class="controls">
+        <div class="seg" id="range" role="radiogroup" aria-label="Time range">
+          <button data-v="day">Day</button>
+          <button data-v="week">Week</button>
+          <button data-v="month" class="on">Month</button>
+          <button data-v="3month">3 months</button>
+          <button data-v="year">Year</button>
+        </div>
+        <div class="seg" id="source" role="radiogroup" aria-label="Source">
+          <button data-v="all" class="on">Everything</button>
+          <button data-v="code">Claude Code</button>
+          <button data-v="chat">Chats</button>
+        </div>
+        <label class="sel">Show
+          <select id="filter"></select>
+        </label>
+        <label class="sel" id="chat-in-group-wrap" hidden>Chat
+          <select id="chat-in-group"></select>
+        </label>
+      </div>
+
+      <div id="empty" class="empty" hidden>
+        <h2>No usage found yet</h2>
+        <p>Claude Code usage loads automatically from this computer. For claude.ai and desktop app chats, import your data export on the <a href="#" data-goto="settings">Import &amp; settings</a> tab.</p>
+      </div>
+
+      <div class="kpis" id="kpis"></div>
+      <div id="limits" class="card" hidden></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Over time</h2>
+          <div class="seg small" id="metric" role="radiogroup" aria-label="Measure">
+            <button data-v="cost" class="on">API-equivalent $</button>
+            <button data-v="tokens">Tokens</button>
+          </div>
+        </div>
+        <div class="chart-wrap"><canvas id="timeline" aria-label="Usage over time"></canvas></div>
+      </div>
+
+      <div class="card" id="insights-card">
+        <h2>Ways to use fewer tokens and get better results</h2>
+        <ul id="insights" class="insights"></ul>
+      </div>
+
+      <div class="grid">
+        <div class="card"><h2>By project <span class="hint">Claude Code</span></h2><div id="by-project" class="bars"></div></div>
+        <div class="card"><h2>By chat group <span class="hint">estimated</span></h2><div id="by-group" class="bars"></div></div>
+        <div class="card"><h2>By surface</h2><div id="by-surface" class="bars"></div></div>
+        <div class="card"><h2>By model <span class="hint">Claude Code</span></h2><div id="by-model" class="bars"></div></div>
+      </div>
+
+      <div class="card"><h2>Most expensive Claude Code sessions</h2><div id="top-sessions" class="table-wrap"></div></div>
+      <div class="card"><h2>Most expensive chats <span class="hint">estimated</span></h2><div id="top-chats" class="table-wrap"></div></div>
+
+      <p class="foot">
+        Costs are what the same usage would cost on the pay-as-you-go API. On a subscription you pay a flat fee, so treat them as a measure of how much you use, not money spent.
+        Chat numbers are estimates from message length, since claude.ai exports don't include token counts.
+      </p>
+    </section>
+
+    <!-- Groups -->
+    <section id="tab-groups" class="tab" hidden>
+      <div class="controls">
+        <button id="new-group" class="btn">New group</button>
+        <button id="regroup" class="btn ghost">Group ungrouped chats automatically</button>
+        <span class="hint">Drag a chat onto a group, or use its "Move to" menu. Your changes are kept when you import again.</span>
+      </div>
+      <div id="suggestions"></div>
+      <div id="group-list" class="group-list"></div>
+    </section>
+
+    <!-- Settings -->
+    <section id="tab-settings" class="tab" hidden>
+      <div class="card">
+        <h2>Claude Code</h2>
+        <p>Read automatically from <code id="code-dirs">~/.claude/projects</code> when the app starts and every 5 minutes.</p>
+        <p id="scan-status" class="hint"></p>
+        <button id="rescan" class="btn">Rescan now</button>
+      </div>
+      <div class="card">
+        <h2>claude.ai and desktop app chats</h2>
+        <ol>
+          <li>On claude.ai, open <b>Settings → Privacy → Export data</b>.</li>
+          <li>Download the ZIP from the email Anthropic sends you.</li>
+          <li>Choose it below. You don't need to unzip it. Re-import a newer export any time; nothing is counted twice.</li>
+        </ol>
+        <label class="file btn"><input type="file" id="chat-file" accept=".zip,.json" /> Choose export file</label>
+        <p id="chat-status" class="hint"></p>
+        <label class="sel">Model to price chat estimates at
+          <select id="chat-model">
+            <option value="claude-sonnet-5-5">Sonnet 5.5</option>
+            <option value="claude-opus-5-5">Opus 5.5</option>
+            <option value="claude-haiku-5-5">Haiku 5.5</option>
+          </select>
+        </label>
+        <p class="hint">Applies to the next import.</p>
+      </div>
+      <div class="card">
+        <h2>Plan limits (optional)</h2>
+        <p>Shows your 5-hour and weekly plan usage, the same numbers as Claude Code's <code>/usage</code>. It uses your Claude Code login on this computer and an endpoint Anthropic hasn't documented, so it may stop working without notice.</p>
+        <label class="check"><input type="checkbox" id="plan-limits" /> Show plan limits on the dashboard</label>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/vendor/chart.umd.min.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

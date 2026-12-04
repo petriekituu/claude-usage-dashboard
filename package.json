@@ -1,0 +1,17 @@
+{
+  "name": "claude-usage-dashboard",
+  "version": "0.1.0",
+  "description": "Local dashboard of your Claude usage: Claude Code, claude.ai chat and the desktop app, by project and topic, with tips to cut token use.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "import": "node --disable-warning=ExperimentalWarning src/cli.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "dependencies": {
+    "chart.js": "^4.4.7",
+    "fflate": "^0.8.2"
+  }
+}
