@@ -37,9 +37,8 @@ export async function fetchPlanLimits() {
   if (!cred) {
     return { ok: false, message: 'No Claude Code login found on this computer. Sign in to Claude Code once, then try again.' };
   }
-  if (cred.expiresAt && cred.expiresAt < Date.now()) {
-    return { ok: false, message: 'Your Claude Code login has expired. Open Claude Code once to refresh it, then try again.' };
-  }
+  // The stored expiry time is often stale while Claude Code keeps working, so
+  // try the request and only call the login expired if Anthropic says so.
   let res;
   try {
     res = await fetch(URL, {
@@ -48,6 +47,9 @@ export async function fetchPlanLimits() {
     });
   } catch (e) {
     return { ok: false, message: `Couldn't reach Anthropic: ${e.message}` };
+  }
+  if (res.status === 401) {
+    return { ok: false, message: 'Your Claude Code login on this computer has expired. Run any command in Claude Code (or type /login), then this updates within a minute.' };
   }
   if (!res.ok) return { ok: false, message: `Anthropic answered ${res.status}. The endpoint may have changed.` };
   const j = await res.json();
